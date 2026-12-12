@@ -21,7 +21,7 @@ export interface ToastMessage {
 }
 
 export type LastEvent =
-  "none" | "rest" | "target" | "water" | "ob" | "arrowOnArrow";
+  "none" | "rest" | "target" | "tree" | "water" | "ob" | "arrowOnArrow";
 export type GameMode = "aim" | "flying" | "settle" | "finished";
 
 export interface HudState {

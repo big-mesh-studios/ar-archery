@@ -1,0 +1,19 @@
+Sound effects — CC0 1.0 Universal (public domain dedication)
+===========================================================
+
+Every .ogg file in this directory was synthesised from scratch for AR Archery
+by `apps/archery/scripts/generate-sfx.py`. No third-party samples were used,
+so the files are dedicated to the public domain under CC0 1.0:
+
+  release.ogg  bow limbs relaxing, string twang and a puff of air
+  flight.ogg   seamless air-rush loop while the arrow is in flight
+  target.ogg   arrow striking the straw target face
+  ground.ogg   arrow thudding into earth
+  tree.ogg     arrow knocking into a trunk or canopy
+  water.ogg    arrow splashing into a pond
+
+Regenerate them with:
+
+  python3 apps/archery/scripts/generate-sfx.py
+
+Requires numpy and ffmpeg (libvorbis). The script is deterministic.

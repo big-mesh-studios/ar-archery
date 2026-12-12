@@ -22,6 +22,7 @@ import {
   ARROW_RADIUS,
   checkArrowOnArrow,
   checkTargetHit,
+  checkTreeHit,
   launchVelocity,
   type ArcheryTarget,
   type ArrowEvent,
@@ -160,33 +161,45 @@ export const simulateArrowRapier = (
         };
         result = "arrowOnArrow";
       } else {
-        // 3. Water.
-        const pond = pondAt(course, p1.x, p1.z);
-        if (
-          pond !== undefined &&
-          p1.y <= pond.waterY + 0.05 &&
-          velocity.y < 0
-        ) {
+        // 3. Trees.
+        const treeHit = checkTreeHit(course, p0, p1);
+        if (treeHit !== undefined) {
+          eventAt = now - FIXED_DT + treeHit.t * FIXED_DT;
           event = {
-            kind: "water",
-            position: { x: p1.x, y: pond.waterY, z: p1.z },
-            at: now,
+            kind: "tree",
+            position: treeHit.position,
+            at: eventAt,
           };
-          result = "water";
-        } else if (!inBounds(course, p1.x, p1.z)) {
-          event = { kind: "ob", position: p1, at: now };
-          result = "ob";
+          result = "tree";
         } else {
-          // 4. Terrain.
-          const ground = heightAt(course, p1.x, p1.z);
-          const contact = ground + ARROW_RADIUS;
-          if (p1.y <= contact && velocity.y < 0) {
+          // 4. Water.
+          const pond = pondAt(course, p1.x, p1.z);
+          if (
+            pond !== undefined &&
+            p1.y <= pond.waterY + 0.05 &&
+            velocity.y < 0
+          ) {
             event = {
-              kind: "rest",
-              position: { ...p1, y: contact },
+              kind: "water",
+              position: { x: p1.x, y: pond.waterY, z: p1.z },
               at: now,
             };
-            result = "rest";
+            result = "water";
+          } else if (!inBounds(course, p1.x, p1.z)) {
+            event = { kind: "ob", position: p1, at: now };
+            result = "ob";
+          } else {
+            // 5. Terrain.
+            const ground = heightAt(course, p1.x, p1.z);
+            const contact = ground + ARROW_RADIUS;
+            if (p1.y <= contact && velocity.y < 0) {
+              event = {
+                kind: "rest",
+                position: { ...p1, y: contact },
+                at: now,
+              };
+              result = "rest";
+            }
           }
         }
       }

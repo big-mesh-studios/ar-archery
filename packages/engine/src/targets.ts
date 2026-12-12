@@ -10,6 +10,7 @@ import {
   type BakedCourse,
 } from "@ar-archery/course";
 import { BOW_HEIGHT } from "./physics";
+import { checkTreeHit } from "./tree-hit";
 import type { ArcheryTarget, TargetZone, Vec3 } from "./types";
 
 const clamp = (value: number, lo: number, hi: number): number =>
@@ -75,6 +76,17 @@ export const hasLineOfSight = (
 };
 
 /**
+ * True when no tree trunk or canopy crosses the straight sight line. Uses the
+ * same broad-phase grid + analytic trunk/cone fine pass as arrow impacts, so
+ * targets are never hidden behind a tree the arrow would actually strike.
+ */
+export const hasTreeLineOfSight = (
+  course: BakedCourse,
+  from: Vec3,
+  to: Vec3,
+): boolean => checkTreeHit(course, from, to) === undefined;
+
+/**
  * Scatters `count` scoring targets around `shooter`, at a spread of distances
  * and heights, facing the shooter, on clear dry slopes with line of sight.
  * Deterministic for a seed.
@@ -127,21 +139,34 @@ export const createTargets = (
 
     const faceCenter: Vec3 = { x, y: faceCenterY + radius * 0.2, z };
 
-    // Clear a thin sight line; hills between shooter and target disqualify.
+    // Clear a thin sight line; hills, trunks or canopies between shooter and
+    // target disqualify. Test the centre and both face edges so a tree that
+    // covers half the target is rejected too.
     const aimHeight =
       shooter.y || heightAt(course, shooter.x, shooter.z) + BOW_HEIGHT;
-    if (
-      !hasLineOfSight(
-        course,
-        { x: shooter.x, y: aimHeight, z: shooter.z },
-        faceCenter,
-      )
-    ) {
-      continue;
+    const sightFrom: Vec3 = { x: shooter.x, y: aimHeight, z: shooter.z };
+    const tangentX = -nz;
+    const tangentZ = nx;
+    const edge = radius * 0.92;
+    let blocked = false;
+    for (const offset of [-edge, 0, edge]) {
+      const sightTo: Vec3 = {
+        x: faceCenter.x + tangentX * offset,
+        y: faceCenter.y,
+        z: faceCenter.z + tangentZ * offset,
+      };
+      if (!hasLineOfSight(course, sightFrom, sightTo)) {
+        blocked = true;
+        break;
+      }
+      if (!hasTreeLineOfSight(course, sightFrom, sightTo)) {
+        blocked = true;
+        break;
+      }
     }
+    if (blocked) continue;
 
     // Keep targets away from trees on both face and stand.
-    let blocked = false;
     for (const tree of course.trees) {
       const dx = tree.x - x;
       const dz = tree.z - z;
@@ -171,28 +196,102 @@ export const createTargets = (
     });
   }
 
-  // Fallback: relax checks and drop remaining targets on open ground nearby.
+  // Fallback: relax most checks and drop remaining targets on open ground
+  // nearby, but still prefer a slot with a clear tree line so a target is not
+  // hidden behind a canopy. If nothing is clear, place it anyway.
+  const fallbackAimHeight =
+    shooter.y || heightAt(course, shooter.x, shooter.z) + BOW_HEIGHT;
   while (targets.length < count) {
     const i = targets.length;
-    const angle = (i / count) * Math.PI * 2;
-    const distance = 30 + (i % 3) * 20;
-    const x = shooter.x + Math.sin(angle) * distance;
-    const z = shooter.z - Math.cos(angle) * distance;
-    const clampedX = clamp(x, course.xMin + 5, course.xMax - 5);
-    const clampedZ = clamp(z, course.zMin + 5, course.zMax - 5);
-    const ground = heightAt(course, clampedX, clampedZ);
-    let nx = shooter.x - clampedX;
-    let nz = shooter.z - clampedZ;
-    const horizontal = Math.hypot(nx, nz) || 1;
-    nx /= horizontal;
-    nz /= horizontal;
-    const radius = 0.5;
+    let x = 0;
+    let z = 0;
+    let nx = 0;
+    let nz = 1;
+    let ground = 0;
+    let found = false;
+
+    for (let attempt = 0; attempt < 36; attempt += 1) {
+      const angle =
+        (i / count) * Math.PI * 2 +
+        attempt * 0.37 * (attempt % 2 === 0 ? 1 : -1);
+      const distance = 30 + (i % 3) * 20 + (attempt % 5) * 7;
+      const px = clamp(
+        shooter.x + Math.sin(angle) * distance,
+        course.xMin + 5,
+        course.xMax - 5,
+      );
+      const pz = clamp(
+        shooter.z - Math.cos(angle) * distance,
+        course.zMin + 5,
+        course.zMax - 5,
+      );
+      let dx = shooter.x - px;
+      let dz = shooter.z - pz;
+      const horizontal = Math.hypot(dx, dz);
+      if (horizontal < 12) continue;
+      dx /= horizontal;
+      dz /= horizontal;
+      const g = heightAt(course, px, pz);
+      const sightTo: Vec3 = { x: px, y: g + 1.2, z: pz };
+      if (
+        !hasLineOfSight(
+          course,
+          { x: shooter.x, y: fallbackAimHeight, z: shooter.z },
+          sightTo,
+        ) ||
+        !hasTreeLineOfSight(
+          course,
+          { x: shooter.x, y: fallbackAimHeight, z: shooter.z },
+          sightTo,
+        )
+      ) {
+        continue;
+      }
+      let treeAtFace = false;
+      for (const tree of course.trees) {
+        if (Math.hypot(tree.x - px, tree.z - pz) < tree.scale * 1.4 + 0.9) {
+          treeAtFace = true;
+          break;
+        }
+      }
+      if (treeAtFace) continue;
+
+      x = px;
+      z = pz;
+      nx = dx;
+      nz = dz;
+      ground = g;
+      found = true;
+      break;
+    }
+
+    if (!found) {
+      const angle = (i / count) * Math.PI * 2;
+      const distance = 30 + (i % 3) * 20;
+      x = clamp(
+        shooter.x + Math.sin(angle) * distance,
+        course.xMin + 5,
+        course.xMax - 5,
+      );
+      z = clamp(
+        shooter.z - Math.cos(angle) * distance,
+        course.zMin + 5,
+        course.zMax - 5,
+      );
+      ground = heightAt(course, x, z);
+      let dx = shooter.x - x;
+      let dz = shooter.z - z;
+      const horizontal = Math.hypot(dx, dz) || 1;
+      nx = dx / horizontal;
+      nz = dz / horizontal;
+    }
+
     targets.push({
       id: targets.length + 1,
-      position: { x: clampedX, y: ground + 1.2, z: clampedZ },
+      position: { x, y: ground + 1.2, z },
       normal: { x: nx, y: 0, z: nz },
-      radius,
-      zones: zonesFor(radius),
+      radius: 0.5,
+      zones: zonesFor(0.5),
       label: `Target ${targets.length + 1}`,
     });
   }

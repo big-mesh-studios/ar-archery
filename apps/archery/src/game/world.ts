@@ -47,6 +47,7 @@ import { createArcherView, type ArcherView } from "./shooter-view";
 import { createInput } from "./input";
 import { simulateArrowRapier } from "./arrow-physics";
 import { TournamentAudio } from "./audio";
+import { ArrowSfx } from "./sfx";
 import { scoreCue } from "./commentary";
 import { showToast, updateHud } from "../ui/state";
 
@@ -87,6 +88,7 @@ export class ArcheryWorld {
   private readonly aimLine: Line2;
   private readonly deleteInput: () => void;
   private readonly audio: TournamentAudio;
+  private readonly sfx: ArrowSfx;
 
   private mode: Mode = "aim";
   private aimYaw = 0;
@@ -166,6 +168,7 @@ export class ArcheryWorld {
     this.aimAtNearest();
 
     this.audio = new TournamentAudio();
+    this.sfx = new ArrowSfx({ muted: this.audio.isMuted });
     updateHud({ audioMuted: this.audio.isMuted });
 
     this.deleteInput = createInput(canvas, {
@@ -379,6 +382,8 @@ export class ArcheryWorld {
       arrowsLeft: this.score.arrowsPerRound - this.score.arrowsShot - 1,
     });
     this.arrows.placeFlight(origin, lastDirection);
+    this.sfx.release(drawPower);
+    this.sfx.startFlight(drawPower);
     this.publishHud();
     return true;
   }
@@ -400,10 +405,12 @@ export class ArcheryWorld {
 
   startAudio(): void {
     this.audio.unlock();
+    this.sfx.unlock();
   }
 
   toggleAudio(): boolean {
     const muted = this.audio.toggleMuted();
+    this.sfx.setMuted(muted);
     updateHud({ audioMuted: muted });
     showToast(muted ? "Sound off." : "Sound on.", "info");
     return muted;
@@ -563,6 +570,9 @@ export class ArcheryWorld {
     const result = outcome.result;
     const points = outcome.targetHit?.points ?? 0;
 
+    this.sfx.stopFlight();
+    this.sfx.impact(result);
+
     if (result === "target" && outcome.targetHit !== undefined) {
       this.hitTargetIds.add(outcome.targetHit.targetId);
       this.targetView.setTargets(
@@ -578,7 +588,12 @@ export class ArcheryWorld {
       }
     }
 
-    if (result === "rest" || result === "target" || result === "arrowOnArrow") {
+    if (
+      result === "rest" ||
+      result === "target" ||
+      result === "tree" ||
+      result === "arrowOnArrow"
+    ) {
       this.arrows.restFlight(outcome.final, lastDirection);
     } else {
       this.arrows.hideFlight();
@@ -602,6 +617,8 @@ export class ArcheryWorld {
       }
     } else if (result === "arrowOnArrow") {
       showToast("Arrow split! Another arrow knocked out.", "good");
+    } else if (result === "tree") {
+      showToast("Into the trees — no score.", "warn");
     } else if (result === "water") {
       showToast("Into the water — no score.", "warn");
     } else if (result === "ob") {
@@ -668,6 +685,7 @@ export class ArcheryWorld {
   private beginAim(time: number): void {
     this.mode = this.score.finished ? "finished" : "aim";
     this.flight = undefined;
+    this.sfx.stopFlight();
     this.aimLine.visible = this.mode === "aim";
     this.drawing = false;
     this.drawPower = 0.55;
@@ -754,6 +772,7 @@ export class ArcheryWorld {
     this.arrows.dispose();
     this.targetView.dispose();
     this.courseView.dispose();
+    this.sfx.dispose();
     this.audio.dispose();
     this.viewport.dispose();
   }

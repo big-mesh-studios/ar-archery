@@ -18,6 +18,7 @@ import {
   type BakedCourse,
 } from "@ar-archery/course";
 import { clamp } from "./types";
+import { checkTreeHit } from "./tree-hit";
 import type {
   ArcheryTarget,
   ArrowEvent,
@@ -250,34 +251,46 @@ export const simulateArrow = (
         zoneRadius: hitTarget.zoneRadius,
       };
     } else {
-      // 2. Water.
-      const pond = pondAt(course, p1.x, p1.z);
-      if (
-        pond !== undefined &&
-        p1.y <= pond.waterY + 0.05 &&
-        arrow.velocity.y < 0
-      ) {
-        arrow.position = { x: p1.x, y: pond.waterY, z: p1.z };
+      // 2. Trees. The trunk and canopy are solid; the arrow sticks where it
+      // entered.
+      const treeHit = checkTreeHit(course, p0, p1);
+      if (treeHit !== undefined) {
+        eventAt = now - h + treeHit.t * h;
+        arrow.position = treeHit.position;
         arrow.velocity = { x: 0, y: 0, z: 0 };
         arrow.resting = true;
-        event = { kind: "water", position: arrow.position, at: now };
-        result = "water";
-      } else if (!inBounds(course, p1.x, p1.z)) {
-        // 3. Out of bounds.
-        arrow.velocity = { x: 0, y: 0, z: 0 };
-        arrow.resting = true;
-        event = { kind: "ob", position: p1, at: now };
-        result = "ob";
+        event = { kind: "tree", position: treeHit.position, at: eventAt };
+        result = "tree";
       } else {
-        // 4. Terrain. The arrow sticks in the ground where it lands.
-        const ground = heightAt(course, p1.x, p1.z);
-        const contact = ground + ARROW_RADIUS;
-        if (p1.y <= contact && arrow.velocity.y < 0) {
-          arrow.position = { ...p1, y: contact };
+        // 3. Water.
+        const pond = pondAt(course, p1.x, p1.z);
+        if (
+          pond !== undefined &&
+          p1.y <= pond.waterY + 0.05 &&
+          arrow.velocity.y < 0
+        ) {
+          arrow.position = { x: p1.x, y: pond.waterY, z: p1.z };
           arrow.velocity = { x: 0, y: 0, z: 0 };
           arrow.resting = true;
-          event = { kind: "rest", position: arrow.position, at: now };
-          result = "rest";
+          event = { kind: "water", position: arrow.position, at: now };
+          result = "water";
+        } else if (!inBounds(course, p1.x, p1.z)) {
+          // 4. Out of bounds.
+          arrow.velocity = { x: 0, y: 0, z: 0 };
+          arrow.resting = true;
+          event = { kind: "ob", position: p1, at: now };
+          result = "ob";
+        } else {
+          // 5. Terrain. The arrow sticks in the ground where it lands.
+          const ground = heightAt(course, p1.x, p1.z);
+          const contact = ground + ARROW_RADIUS;
+          if (p1.y <= contact && arrow.velocity.y < 0) {
+            arrow.position = { ...p1, y: contact };
+            arrow.velocity = { x: 0, y: 0, z: 0 };
+            arrow.resting = true;
+            event = { kind: "rest", position: arrow.position, at: now };
+            result = "rest";
+          }
         }
       }
     }

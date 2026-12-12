@@ -31,6 +31,8 @@ const eventLabel = (event: string): string => {
       return "on target";
     case "rest":
       return "missed target";
+    case "tree":
+      return "hit a tree";
     case "water":
       return "water";
     case "ob":

@@ -146,6 +146,19 @@ match; some platforms only expose `en-GB` without gender metadata.
 
 **Mute** with the speaker button; remembered for next visit.
 
+### Sound effects
+
+Howler plays six original, procedural Ogg Vorbis files from
+`public/sounds/`: bow release, a seamless flight-rush loop, and impacts on
+target, ground, tree and water. The mute button silences speech and effects
+together. The files are CC0 and can be regenerated (numpy + ffmpeg) with:
+
+```sh
+python3 apps/archery/scripts/generate-sfx.py
+```
+
+See `public/sounds/ATTRIBUTION.txt` for details.
+
 ## Architecture
 
 ```text
@@ -161,16 +174,19 @@ apps/archery/
   src/game/shooter-view.ts     # low-poly archer, bow, quiver, draw pose
   src/game/input.ts            # keyboard + mouse capture + touch drag + draw
   src/game/audio.ts            # tournament speech + voice preference
+  src/game/sfx.ts              # Howler arrow effects, flight loop + mute
   src/game/commentary.ts       # script + tone/voice annotation language
   src/vision/archery-tracker.ts# MediaPipe + phone + simulated pose source
   src/vision/pose-worker.ts    # Google Pose Landmarker worker (GPU→CPU)
   src/camera/phone-camera.ts   # WebRTC + JPEG phone (reuse ar-golf app)
   src/render/                  # RMSL viewport + terrain + water + haze
   src/ui/                      # Solid 2 HUD + loading + PiP + toasts
+  scripts/generate-sfx.py      # CC0 procedural release/flight/impact sounds
+  public/sounds/               # generated Ogg files + ATTRIBUTION.txt
 
 packages/course/    # pure seeded world, baking, pads, sampling, mesh, LODs, trees
 packages/engine/    # pure arrow shot vocab, checks, Rapier-independent preview,
-                    # targets, scoring, arrow-on-arrow
+                    # targets, scoring, tree hits, arrow-on-arrow
 packages/vision/    # pose vocabulary + draw-release + pose-aim + simulated
 ```
 
@@ -182,8 +198,8 @@ Finite square world, `DEFAULT_WORLD`, `x/z ∈ [-320, 320]` (640 × 640 m),
 and LODs baked once in a worker; no runtime meshing. `flattenPad` carves a
 clear 14 m shooting pad at the origin; `createTargets` scatters deterministic
 targets across rough, fairway, clearings and shoreline shelves at varied
-distances (24–140 m+), heights, sizes, with line-of-sight checks, tree avoidance
-and slope filtering. Open world + horizon; boundary apron is intentionally
+distances (24–140 m+), heights, sizes, with line-of-sight checks that reject
+hills and tree trunks/canopies, tree avoidance and slope filtering. Open world + horizon; boundary apron is intentionally
 lightweight. Pure `@ar-archery/course` has no Solid / RMSL / DOM imports.
 
 ## Deploying to GitHub Pages

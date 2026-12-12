@@ -74,12 +74,15 @@ TargetZone { radius; points; color? }   // innermost first
 `zonesFor(R)`: ten rings radius `R*k/10`, points `11-k`, colours
 gold/gold/red/red/blue/blue/black/black/white/white.
 `createTargets`: seeded; varied distance `DISTANCE_PATTERN`; angle spread;
-`inBounds`; no water/pond; slope ≤ 0.35; clear trees; no crowding; LOS; dry
-open areas; `normal` toward shooter; `radius` scaled; fallback guarantee.
+`inBounds`; no water/pond; slope ≤ 0.35; clear trees; no crowding; terrain +
+tree LOS (centre and both face edges); dry open areas; `normal` toward
+shooter; `radius` scaled; fallback guarantee.
 `checkTargetHit`: segment crossing face plane; in-plane `impactDistance`;
 innermost zone; `points`; `zoneRadius`; `t`.
+`checkTreeHit`: spatial-hash broad phase; analytic trunk cylinder + canopy
+cone fine phase; earliest entry point along the step.
 `ArrowOutcome`: `trace` 60 Hz; `events`; `result`
-`rest|target|water|ob|arrowOnArrow`; `final`; `duration`; `apex`; `total`;
+`rest|target|tree|water|ob|arrowOnArrow`; `final`; `duration`; `apex`; `total`;
 `targetHit { targetId; points; impactDistance; zoneRadius }`.
 `recordArrow`: score; arrows; hits; best; accuracy; perTarget; hitTargetIds;
 `arrowsPerRound=12`; `finished`; last*.
@@ -203,6 +206,13 @@ Male`, `Microsoft George`, `Daniel`, `Arthur`, `Oliver`, `Gordon`,
   normalisation; no browser `gender`; fallbacks. Default `lang="en-GB"`.
   Persist `ar-archery:voice`, `ar-archery:voice-lang`. HUD picker + reset +
   language + annotation. World `setPreferredVoice`, `setPreferredVoiceLang`.
+- **Effects** (`game/sfx.ts`, `scripts/generate-sfx.py`,
+  `public/sounds/*.ogg`): original CC0 procedural Ogg Vorbis; Howler `Howl`
+  per effect; `release`, seamless looping `flight`, `target`, `ground`, `tree`,
+  `water`; preload + `onloaderror`; mute shared with `TournamentAudio`;
+  `unlock` resumes `Howler.ctx`; flight loop starts on release and stops at
+  the terminal event; `dispose` unloads. `python3 scripts/generate-sfx.py`
+  regenerates the files (numpy + ffmpeg).
 - App routing `audioMuted`, `onVoice`, `onVoiceLang`, `onToggleAudio`.
 
 ## 12. HUD (Solid 2)

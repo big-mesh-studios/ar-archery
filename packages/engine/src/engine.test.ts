@@ -7,7 +7,7 @@ import {
   launchVelocity,
   GRAVITY,
 } from "./physics";
-import { createTargets, zonesFor } from "./targets";
+import { createTargets, hasTreeLineOfSight, zonesFor } from "./targets";
 import {
   emptyScore,
   recordArrow,
@@ -15,6 +15,7 @@ import {
   type ScoreState,
 } from "./scoring";
 import { checkArrowOnArrow, segmentSegmentClosest } from "./arrow-on-arrow";
+import { checkTreeHit } from "./tree-hit";
 import type { ArcheryTarget, ArrowOutcome, Vec3 } from "./types";
 
 const flatCourse = (): BakedCourse => {
@@ -205,6 +206,52 @@ describe("scoring", () => {
     score = recordArrow(score, targetOutcome(1));
     expect(score.finished).toBe(true);
     expect(score.score).toBe(3);
+  });
+});
+
+describe("checkTreeHit", () => {
+  const courseWithTree = (): BakedCourse => ({
+    ...flatCourse(),
+    trees: [{ x: 0, z: -10, y: 0, scale: 1, rotation: 0, variant: 0 }],
+  });
+
+  it("stops at the trunk", () => {
+    const hit = checkTreeHit(courseWithTree(), v(0, 0.4, -8), v(0, 0.4, -12));
+    expect(hit).toBeDefined();
+    expect(hit!.t).toBeGreaterThan(0);
+    expect(hit!.position.z).toBeCloseTo(-9.76, 2);
+  });
+
+  it("stops in the canopy", () => {
+    const hit = checkTreeHit(courseWithTree(), v(0, 2, -8), v(0, 2, -12));
+    expect(hit).toBeDefined();
+    expect(hit!.position.z).toBeGreaterThan(-10);
+    expect(hit!.position.z).toBeLessThan(-9);
+  });
+
+  it("misses a clear line", () => {
+    expect(
+      checkTreeHit(courseWithTree(), v(4, 2, -8), v(4, 2, -12)),
+    ).toBeUndefined();
+  });
+
+  it("rejects a sight line that passes through a tree", () => {
+    expect(
+      hasTreeLineOfSight(courseWithTree(), v(0, 1.45, 0), v(0, 1.45, -20)),
+    ).toBe(false);
+    expect(
+      hasTreeLineOfSight(courseWithTree(), v(4, 1.45, 0), v(4, 1.45, -20)),
+    ).toBe(true);
+  });
+
+  it("ends a simulated flight with a tree event", () => {
+    const outcome = simulateArrow(
+      courseWithTree(),
+      { x: 0, y: 1.45, z: 0 },
+      { power: 1, aimYaw: 0, aimPitch: 0 },
+    );
+    expect(outcome.result).toBe("tree");
+    expect(outcome.events.at(-1)?.kind).toBe("tree");
   });
 });
 

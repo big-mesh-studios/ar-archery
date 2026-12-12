@@ -26,7 +26,7 @@ export interface ArrowShot {
 }
 
 export type ArrowEventKind =
-  "rest" | "target" | "water" | "ob" | "arrowOnArrow";
+  "rest" | "target" | "tree" | "water" | "ob" | "arrowOnArrow";
 
 export interface ArrowEvent {
   readonly kind: ArrowEventKind;
