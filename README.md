@@ -186,6 +186,21 @@ distances (24–140 m+), heights, sizes, with line-of-sight checks, tree avoidan
 and slope filtering. Open world + horizon; boundary apron is intentionally
 lightweight. Pure `@ar-archery/course` has no Solid / RMSL / DOM imports.
 
+## Deploying to GitHub Pages
+
+Pushes to `main` deploy the web game to GitHub Pages through
+`.github/workflows/pages.yml` (or run it by hand from **Actions → Deploy web
+game to GitHub Pages → Run workflow**). The workflow installs dependencies with
+corepack, runs the type checks and tests, tries to download the MediaPipe pose
+model, builds `apps/archery/dist`, and pushes it to the `gh-pages` branch with
+`peaceiris/actions-gh-pages`.
+
+Enable it once in **Settings → Pages → Build and deployment → Deploy from a
+branch → `gh-pages`**. The first successful workflow run creates the branch; if
+Pages is still set to “GitHub Actions”, switch it to the `gh-pages` branch.
+If the pose-model download fails, the game still deploys and runs in simulated
+mode.
+
 ## Checks
 
 ```bash
