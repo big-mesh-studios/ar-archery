@@ -1,0 +1,22 @@
+{
+  "name": "ar-archery",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.24.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @ar-archery/game dev",
+    "build": "pnpm -r --if-present build",
+    "check-types": "pnpm -r --if-present check-types",
+    "test": "pnpm -r --if-present test",
+    "pose:assets": "pnpm --filter @ar-archery/game pose:assets",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.9.6"
+  },
+  "license": "MIT"
+}

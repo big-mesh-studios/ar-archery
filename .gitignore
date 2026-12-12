@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-*
+*.tsbuildinfo
+.DS_Store
+.vscode
+.idea
+apps/archery/public/mediapipe/*
+!apps/archery/public/mediapipe/.gitkeep
