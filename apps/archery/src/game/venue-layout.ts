@@ -10,15 +10,28 @@ export const ARENA = {
   /** Radius of the clear, flat tournament ground. */
   groundRadius: 37,
   groundBlend: 18,
-  /** Empty ring between the archer and the first row of seats. */
+  /** Empty ring between the arena centre and the first row of seats. */
   innerRadius: 11,
   tiers: 5,
   tierDepth: 3.3,
   tierRise: 1.32,
-  /** Radians of the horseshoe removed at the front (−z), where the lane runs. */
-  openingAngle: 1.9,
+  /**
+   * Radians of the horseshoe removed at the front (−z), where the lane runs.
+   * Narrow enough that the stands frame the lane and the forward end of the
+   * right-hand tier stays in the archer's view.
+   */
+  openingAngle: 1.15,
   segments: 72,
   outerWallRise: 1.1,
+} as const;
+
+/**
+ * The shooting line: a few metres behind the centre of the horseshoe, so the
+ * archer stands inside the bowl and both ends of the stands are in view.
+ */
+export const PLAYER = {
+  x: ARENA.centerX,
+  z: ARENA.centerZ + 4,
 } as const;
 
 export const LANE = {
@@ -69,9 +82,9 @@ export const VIEW_CORRIDOR_POINTS: readonly { x: number; z: number }[] = [
   { x: ARENA.centerX, z: -190 },
 ];
 
-/** The royal box sits on the right-hand stand's top tier, a little forward of the line. */
+/** The royal box sits at the forward end of the right-hand stand's top tier. */
 export const ROYAL_BOX = {
-  angle: 1.95,
+  angle: 2.5,
   radius: 25.8,
 } as const;
 

@@ -22,12 +22,11 @@ import {
   CASTLE,
   LANE,
   LANE_CLEAR_POINTS,
+  PLAYER,
   VIEW_CORRIDOR_POINTS,
 } from "./venue-layout";
 
 /** Keep in sync with world.ts. */
-const PLAYER_X = 0;
-const PLAYER_Z = 0;
 const PAD_RADIUS = 14;
 
 /**
@@ -67,8 +66,8 @@ const carveVenue = (baked: BakedCourse): BakedCourse => {
   // The shooting pad is already inside the arena, but pin it exactly flat.
   course = flattenPad(
     course,
-    PLAYER_X,
-    PLAYER_Z,
+    PLAYER.x,
+    PLAYER.z,
     PAD_RADIUS,
     12,
     Surface.Tee,

@@ -474,9 +474,14 @@ const addRoyalBox = (
     for (const z of [-2.2, 2.2]) {
       addBox(box, 0.24, 4.2, 0.24, wood, x, 2.1, z);
     }
-    // The front of the box overhangs the tier below; carry it on short posts.
-    addBox(box, 0.28, 1.4, 0.28, wood, x, -0.7, -2.2);
   }
+  // The front of the box overhangs the tier below; carry it on a short post.
+  addBox(box, 0.28, 1.4, 0.28, wood, -4.2, -0.7, -2.2);
+  // Its forward edge also stands past the end of the stand, so tie it back to
+  // the top tier with a timber rim and a knee brace.
+  addBox(box, 0.3, 0.3, 5.8, wood, 4.2, -0.62, 0);
+  const knee = addBox(box, 3.35, 0.22, 0.22, wood, 2.8, -0.9, -2.2);
+  knee.rotation.z = 0.303;
   // Shallow pitched canopy, built from two angled slabs.
   const canopyLeft = addBox(box, 5.2, 0.26, 6, red, -2.4, 4.55, 0);
   canopyLeft.rotation.z = -0.16;
@@ -893,7 +898,8 @@ const addProps = (
   const cloth = makeMaterial({ color: 0x8f2c33, side: Side.DoubleSide });
 
   // Props live in world coordinates on the flat tournament ground, inside the
-  // open front of the horseshoe so they never sit on a stand tier.
+  // mouth of the horseshoe and off the shooting line, so they stay in the
+  // archer's view instead of hiding at the ends of the stands.
   const propGroup = new Group();
   propGroup.name = "medieval-props";
   propGroup.position.set(0, groundY, 0);
@@ -901,7 +907,7 @@ const addProps = (
 
   // Hay heap and pitchfork, to the right of the shooting line.
   const hay = new Group();
-  hay.position.set(12.5, 0, -4);
+  hay.position.set(6.6, 0, -9.5);
   propGroup.add(hay);
   for (const [x, y, z, sx, sy, sz] of [
     [0, 0.55, 0, 1.8, 1.0, 1.5],
@@ -932,9 +938,9 @@ const addProps = (
 
   // Barrels and a crate beside the hay.
   for (const [x, z] of [
-    [13.5, -6],
-    [14.5, -8],
-    [12.6, -5],
+    [8.1, -10.6],
+    [8.8, -12],
+    [7.4, -12.2],
   ] as const) {
     const barrel = new Mesh(
       track(new CylinderGeometry(0.55, 0.55, 1.1, 8)),
@@ -951,12 +957,12 @@ const addProps = (
       propGroup.add(hoop);
     }
   }
-  addBox(propGroup, 1.1, 0.9, 1.1, woodLight, 13.0, 0.45, -7.2);
-  addBox(propGroup, 0.9, 0.7, 0.9, wood, 14.0, 0.35, -8.6);
+  addBox(propGroup, 1.1, 0.9, 1.1, woodLight, 7.8, 0.45, -10.2);
+  addBox(propGroup, 0.9, 0.7, 0.9, wood, 8.7, 0.35, -11.4);
 
   // A guillotine on the left, deliberately stylised and bloodless.
   const guillotine = new Group();
-  guillotine.position.set(-12, 0, -6);
+  guillotine.position.set(-7.2, 0, -10);
   guillotine.rotation.y = 0.5;
   propGroup.add(guillotine);
   addBox(guillotine, 3.3, 0.4, 2.5, wood, 0, 0.2, 0);
@@ -976,7 +982,7 @@ const addProps = (
 
   // Weapon rack: spears and shields by the right side of the lane.
   const rack = new Group();
-  rack.position.set(13.5, 0, -8);
+  rack.position.set(8.2, 0, -13.5);
   rack.rotation.y = -0.55;
   propGroup.add(rack);
   addBox(rack, 3.4, 0.22, 0.22, wood, 0, 1.25, 0);
@@ -1006,7 +1012,7 @@ const addProps = (
 
   // Pennants along the lane so distance reads at a glance.
   for (let i = 0; i < 7; i++) {
-    const z = ARENA.centerZ - 14 - i * 9;
+    const z = ARENA.centerZ - 20 - i * 9;
     for (const x of [-9.5, 9.5]) {
       const pole = new Mesh(
         track(new CylinderGeometry(0.055, 0.07, 3.4, 5)),

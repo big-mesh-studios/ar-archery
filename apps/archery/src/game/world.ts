@@ -57,7 +57,7 @@ import { TournamentAudio } from "./audio";
 import { ArrowSfx } from "./sfx";
 import { scoreCue } from "./commentary";
 import { showToast, updateHud } from "../ui/state";
-import { ARENA, TARGET_MARK } from "./venue-layout";
+import { ARENA, PLAYER, TARGET_MARK } from "./venue-layout";
 
 type Mode = "aim" | "flying" | "settle" | "moving" | "finished";
 
@@ -79,9 +79,9 @@ interface TargetMove {
   readonly duration: number;
 }
 
-export const PLAYER_X = 0;
-export const PLAYER_Z = 0;
 export const PAD_RADIUS = 14;
+const PLAYER_X = PLAYER.x;
+const PLAYER_Z = PLAYER.z;
 
 /** The centre of the target face, above the arena ground. */
 const TARGET_FACE_HEIGHT = 1.65;
