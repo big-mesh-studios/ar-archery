@@ -30,6 +30,8 @@ export interface ArcherView {
   readonly root: Group;
   /** 0 = string at rest, 1 = full draw. */
   setDraw(progress: number): void;
+  /** Tint the tunic for the active player. */
+  setPlayerColour(colour: string): void;
   dispose(): void;
 }
 
@@ -325,6 +327,10 @@ export const createArcherView = (scene: Scene): ArcherView => {
   return {
     root,
     setDraw,
+    setPlayerColour(colour) {
+      shirt.color.setStyle(colour);
+      shirtDark.color.setStyle(colour).multiplyScalar(0.72);
+    },
     dispose() {
       scene.remove(root);
       for (const geometry of geometries) geometry.dispose();

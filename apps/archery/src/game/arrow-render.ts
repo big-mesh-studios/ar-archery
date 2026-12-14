@@ -30,6 +30,8 @@ export interface ArrowRenderer {
   restFlight(tip: Vec3, direction: Vec3): PlacedArrow;
   /** Knock out an existing resting arrow into two CSG halves. */
   knockOut(arrowId: number, hitPoint: Vec3): Mesh[] | undefined;
+  /** Move a resting arrow (used when the target board is carried back). */
+  translate(arrowId: number, delta: Vec3): void;
   /** Remove all resting + flight arrows. */
   clear(): void;
   dispose(): void;
@@ -137,6 +139,23 @@ export const createArrowRenderer = (scene: Scene): ArrowRenderer => {
         0.14,
         shaftMaterial as MeshBasicMaterial,
       );
+    },
+    translate(arrowId, delta) {
+      const index = resting.findIndex((arrow) => arrow.id === arrowId);
+      if (index < 0) return;
+      const arrow = resting[index]!;
+      const tip: Vec3 = {
+        x: arrow.tip.x + delta.x,
+        y: arrow.tip.y + delta.y,
+        z: arrow.tip.z + delta.z,
+      };
+      const shaftCenter: Vec3 = {
+        x: arrow.shaftCenter.x + delta.x,
+        y: arrow.shaftCenter.y + delta.y,
+        z: arrow.shaftCenter.z + delta.z,
+      };
+      arrow.mesh.position.set(shaftCenter.x, shaftCenter.y, shaftCenter.z);
+      resting[index] = { ...arrow, tip, shaftCenter };
     },
     clear() {
       for (const arrow of resting) scene.remove(arrow.mesh);

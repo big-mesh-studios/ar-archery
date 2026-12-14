@@ -1,4 +1,4 @@
-import { createSignal, onSettled, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { hud } from "./state";
 import { TrackerPip } from "./TrackerPip";
 import { Toast } from "./Toast";
@@ -116,62 +116,97 @@ export function Hud(props: HudProps) {
     };
   };
 
+  const sortedPlayers = () =>
+    [...hud().players].sort(
+      (a, b) =>
+        b.score - a.score || b.best - a.best || a.name.localeCompare(b.name),
+    );
+
+  const winner = () => sortedPlayers()[0];
+
   return (
     <div class={styles.hud}>
-      <header class={styles.topBar}>
-        <div class={styles.brand}>
-          <span class={styles.brandMark} aria-hidden="true">
-            🏹
-          </span>
-          <span class={styles.brandName}>AR Archery</span>
-        </div>
+      <div class={styles.topStack}>
+        <header class={styles.topBar}>
+          <div class={styles.brand}>
+            <span class={styles.brandMark} aria-hidden="true">
+              🏹
+            </span>
+            <span class={styles.brandName}>AR Archery</span>
+          </div>
 
-        <div class={styles.stats} aria-label="Match score">
-          <span class={styles.stat}>
-            <strong>{hud().score}</strong>
-            <small>pts</small>
-          </span>
-          <span class={styles.stat}>
-            <strong>
-              {hud().arrowsShot}/{hud().arrowsPerRound}
-            </strong>
-            <small>arrows</small>
-          </span>
-          <span class={[styles.stat, styles.statOptional].join(" ")}>
-            <strong>{hud().targetsRemaining}</strong>
-            <small>targets</small>
-          </span>
-        </div>
+          <div class={styles.stats} aria-label="Tournament score">
+            <span class={styles.stat}>
+              <strong>{hud().score}</strong>
+              <small>pts</small>
+            </span>
+            <span class={styles.stat}>
+              <strong>
+                {hud().roundNumber}/{hud().roundCount}
+              </strong>
+              <small>round</small>
+            </span>
+            <span class={[styles.stat, styles.statOptional].join(" ")}>
+              <strong>{hud().targetDistance}</strong>
+              <small>m</small>
+            </span>
+          </div>
 
-        <div class={styles.topActions}>
-          <span
-            class={styles.trackerDot}
-            data-status={hud().visionStatus}
-            title={hud().visionMessage}
-            aria-label={`Pose camera: ${hud().visionStatus}`}
-          />
-          <button
-            type="button"
-            class={styles.iconButton}
-            onClick={() => props.onToggleAudio()}
-            title="Toggle commentary"
-            aria-label="Toggle commentary"
-          >
-            {hud().audioMuted ? "🔇" : "🔊"}
-          </button>
-          <FullscreenButton />
-          <button
-            type="button"
-            class={styles.iconButton}
-            onClick={() => setPanelOpen(!panelOpen())}
-            aria-expanded={panelOpen() ? "true" : "false"}
-            title="Controls and settings"
-            aria-label="Controls and settings"
-          >
-            ☰
-          </button>
-        </div>
-      </header>
+          <div class={styles.topActions}>
+            <span
+              class={styles.trackerDot}
+              data-status={hud().visionStatus}
+              title={hud().visionMessage}
+              aria-label={`Pose camera: ${hud().visionStatus}`}
+            />
+            <button
+              type="button"
+              class={styles.iconButton}
+              onClick={() => props.onToggleAudio()}
+              title="Toggle commentary"
+              aria-label="Toggle commentary"
+            >
+              {hud().audioMuted ? "🔇" : "🔊"}
+            </button>
+            <FullscreenButton />
+            <button
+              type="button"
+              class={styles.iconButton}
+              onClick={() => setPanelOpen(!panelOpen())}
+              aria-expanded={panelOpen() ? "true" : "false"}
+              title="Controls and settings"
+              aria-label="Controls and settings"
+            >
+              ☰
+            </button>
+          </div>
+        </header>
+
+        <Show when={hud().players.length > 0}>
+          <div class={styles.playerStrip} aria-label="Players and scores">
+            <For each={hud().players}>
+              {(player) => (
+                <span
+                  class={[
+                    styles.playerChip,
+                    player.id === hud().currentPlayerId
+                      ? styles.playerChipActive
+                      : "",
+                  ].join(" ")}
+                >
+                  <span
+                    class={styles.playerDot}
+                    style={{ "background-color": player.colour }}
+                    aria-hidden="true"
+                  />
+                  <span class={styles.playerChipName}>{player.name}</span>
+                  <strong class={styles.playerChipScore}>{player.score}</strong>
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
+      </div>
 
       <Show when={pointerLocked()}>
         <div class={styles.lockHint}>
@@ -180,8 +215,18 @@ export function Hud(props: HudProps) {
         </div>
       </Show>
 
-      <Show when={hud().mode === "flying" || hud().mode === "settle"}>
-        <div class={styles.phasePill}>Arrow in flight…</div>
+      <Show
+        when={
+          hud().mode === "flying" ||
+          hud().mode === "settle" ||
+          hud().mode === "moving"
+        }
+      >
+        <div class={styles.phasePill}>
+          {hud().mode === "moving"
+            ? "The target is carried down the range…"
+            : "Arrow in flight…"}
+        </div>
       </Show>
 
       <div class={styles.bottomBar}>
@@ -190,11 +235,17 @@ export function Hud(props: HudProps) {
             when={hud().lastEvent !== "none"}
             fallback={
               <span class={styles.readyHint}>
-                Drag to aim · hold Draw to shoot
+                <strong style={{ color: hud().playerColour }}>
+                  {hud().playerName}
+                </strong>{" "}
+                to shoot · round {hud().roundNumber} of {hud().roundCount}
               </span>
             }
           >
             <div class={styles.lastTop}>
+              <Show when={hud().lastPlayerName !== ""}>
+                <span class={styles.shotPlayer}>{hud().lastPlayerName}</span>
+              </Show>
               <strong
                 class={hud().lastPoints > 0 ? styles.pointsGood : styles.points}
               >
@@ -285,12 +336,35 @@ export function Hud(props: HudProps) {
             role="dialog"
             aria-label="Match complete"
           >
-            <span class={styles.finalKicker}>Match complete</span>
-            <strong class={styles.finalScore}>{hud().score}</strong>
+            <span class={styles.finalKicker}>Tournament complete</span>
+            <strong class={styles.finalWinner}>{winner()?.name ?? "—"}</strong>
             <span class={styles.finalMeta}>
-              {hud().accuracy}% accuracy · {hud().hits} scoring arrows · best{" "}
-              {hud().best}
+              wins with {winner()?.score ?? 0} points · {winner()?.hits ?? 0}{" "}
+              scoring arrow
+              {(winner()?.hits ?? 0) === 1 ? "" : "s"} · best{" "}
+              {winner()?.best ?? 0}
             </span>
+
+            <ul class={styles.standings}>
+              <For each={sortedPlayers()}>
+                {(player, index) => (
+                  <li class={styles.standingRow}>
+                    <span class={styles.standingPlace}>{index() + 1}</span>
+                    <span
+                      class={styles.playerDot}
+                      style={{ "background-color": player.colour }}
+                      aria-hidden="true"
+                    />
+                    <span class={styles.standingName}>{player.name}</span>
+                    <span class={styles.standingMeta}>
+                      {player.hits}/{player.arrows} · best {player.best}
+                    </span>
+                    <strong class={styles.standingScore}>{player.score}</strong>
+                  </li>
+                )}
+              </For>
+            </ul>
+
             <div class={styles.finalActions}>
               <button type="button" onClick={() => props.onReplay()}>
                 Play again
@@ -300,7 +374,7 @@ export function Hud(props: HudProps) {
                 class={styles.ghostButton}
                 onClick={() => props.onReset()}
               >
-                Reset round
+                Reset tournament
               </button>
             </div>
           </div>
@@ -365,7 +439,7 @@ export function Hud(props: HudProps) {
                 class={styles.panelButton}
                 onClick={() => props.onReset()}
               >
-                Reset round
+                Reset tournament
               </button>
             </section>
 

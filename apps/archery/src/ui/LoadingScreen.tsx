@@ -13,10 +13,11 @@ export function LoadingScreen(props: { onStart: () => void }) {
           <span class={styles.spinner} />
           AR Archery
         </span>
-        <h1 class={styles.loadingTitle}>Arrowfield</h1>
+        <h1 class={styles.loadingTitle}>The King's Tournament</h1>
         <p class={styles.loadingSub}>
-          An open procedural world, scoring targets across hills, Rapier arrow
-          physics, and optional MediaPipe pose tracking.
+          A medieval horseshoe stadium rises around the range, with a royal box,
+          a cheering crowd, and a castle beyond the moat. One target, one arrow
+          each — and the target retreats after every round.
         </p>
 
         <div
@@ -46,18 +47,19 @@ export function LoadingScreen(props: { onStart: () => void }) {
               class={styles.startButton}
               onClick={props.onStart}
             >
-              Start match
+              Enter the tournament
             </button>
             <span class={styles.startHint}>
-              Mouse: click to capture, move to aim. Touch: drag to aim. Hold
-              Draw (or Space) and release to shoot.
+              Hold Draw (or Space) to charge, release to shoot. Take turns, then
+              watch the target move further back.
             </span>
           </div>
         </Show>
 
         <p class={styles.loadingHint}>
-          Every chunk and every LOD is baked once, off the main thread. There is
-          no runtime meshing: the loading bar is the entire world being built.
+          The stadium, crowd, castle and every terrain chunk are baked once, off
+          the main thread. There is no runtime meshing: the loading bar is the
+          entire world being built.
         </p>
       </div>
     </div>

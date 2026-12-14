@@ -1,5 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import type { BakedLevel, LevelProgress } from "@ar-archery/course";
+import type { RoundPlayer } from "@ar-archery/engine";
 import type { PoseAimReading } from "@ar-archery/vision";
 import { PoseAimCalibrator } from "@ar-archery/vision";
 import { createWorld, type ArcheryWorld } from "./game/world";
@@ -8,6 +9,7 @@ import { ArcheryTracker } from "./vision/archery-tracker";
 import { hud, showToast, updateHud } from "./ui/state";
 import { Hud } from "./ui/Hud";
 import { LoadingScreen } from "./ui/LoadingScreen";
+import { SetupScreen } from "./ui/SetupScreen";
 import appStyles from "./ui/app.module.css";
 
 /** Maps a worker phase onto the single 0…1 loading bar. */
@@ -26,8 +28,11 @@ const progressFor = (
   if (progress.phase === "Planting trees") {
     return { value: 0.72, detail: "Scattering trees over the wooded shelves" };
   }
-  if (progress.phase === "Carving shooting pad") {
-    return { value: 0.74, detail: "Clearing the shooting pad" };
+  if (progress.phase === "Raising the tournament ground") {
+    return {
+      value: 0.74,
+      detail: "Levelling the arena, lane and castle clearing",
+    };
   }
   if (progress.phase === "Meshing chunks") {
     return {
@@ -48,6 +53,20 @@ export default function App() {
   let poseAim: PoseAimCalibrator | undefined;
 
   const [bootError, setBootError] = createSignal<string | null>(null);
+  const [setupComplete, setSetupComplete] = createSignal(false);
+  let sessionPlayers: readonly RoundPlayer[] = [];
+
+  const enterSetup = (players: readonly RoundPlayer[]): void => {
+    sessionPlayers = players;
+    setSetupComplete(true);
+    updateHud({
+      loadingPhase: "Raising the tournament ground",
+      loadingDetail:
+        players.length === 1
+          ? "One archer, seven rounds, one moving target."
+          : `${players.length} archers, seven rounds, one moving target.`,
+    });
+  };
 
   const startDraw = (): void => {
     world?.dispatchDrawStart();
@@ -65,15 +84,22 @@ export default function App() {
       setBootError("The WebGL canvas was not mounted.");
       return;
     }
+    if (sessionPlayers.length === 0) {
+      setBootError("No archers were entered for the tournament.");
+      return;
+    }
     try {
-      world = createWorld(canvas, pendingLevel);
+      world = createWorld(canvas, pendingLevel, sessionPlayers);
       world.startAudio(); // inside the Start button's gesture
       updateHud({
         loading: false,
         ready: false,
         loadingProgress: 1,
         loadingPhase: "Ready",
-        loadingDetail: "Arrowfield is ready. Twelve arrows.",
+        loadingDetail:
+          sessionPlayers.length === 1
+            ? "One archer, seven rounds, one moving target."
+            : `${sessionPlayers.length} archers, seven rounds, one moving target.`,
       });
       showToast(
         "Drag or move the mouse to aim. Hold Draw (or Space), release to shoot.",
@@ -208,7 +234,11 @@ export default function App() {
       <canvas class={appStyles.canvas} ref={(element) => (canvas = element)} />
       <div class={appStyles.shade} />
 
-      <Show when={!hud().loading}>
+      <Show when={!setupComplete()}>
+        <SetupScreen onStart={enterSetup} />
+      </Show>
+
+      <Show when={setupComplete() && !hud().loading}>
         <Hud
           tracker={tracker}
           onDrawStart={startDraw}
@@ -237,7 +267,7 @@ export default function App() {
         />
       </Show>
 
-      <Show when={hud().loading}>
+      <Show when={setupComplete() && hud().loading}>
         <LoadingScreen onStart={startWorld} />
       </Show>
 

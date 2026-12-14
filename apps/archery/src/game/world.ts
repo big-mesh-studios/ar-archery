@@ -1,11 +1,15 @@
 /**
- * AR Archery open world.
+ * AR Archery tournament world.
  *
- * One baked procedural world, one shooting pad at the origin, scattered
- * scoring targets across hills, rough, clearings and shorelines. Shots are
- * real Rapier arrow bodies, pre-simulated into a 60 Hz trace and played back
- * with a flight camera; scoring follows the terminal event. Keyboard, touch
- * and MediaPipe pose all funnel into `shoot(power)`.
+ * One baked procedural landscape, one shooting pad at the origin, a medieval
+ * horseshoe stadium around it, and a single target that is carried further
+ * down the lane after every player has shot. Each player takes one arrow per
+ * round; arrows stay in the board (and are carried with it) so a later shot
+ * can still split an earlier one.
+ *
+ * Shots are real Rapier arrow bodies, pre-simulated into a 60 Hz trace and
+ * played back with a flight camera; scoring follows the terminal event. The
+ * pure `ArcheryMatch` in the engine owns turn order and the scorecard.
  */
 
 import {
@@ -15,6 +19,7 @@ import {
   LineGeometry,
   Line2NodeMaterial,
   Vector3,
+  type Mesh,
 } from "@random-mesh/rmsl/scene";
 import {
   heightAt,
@@ -22,19 +27,20 @@ import {
   type BakedLevel,
 } from "@ar-archery/course";
 import {
-  accuracyOf,
   aimDirection3D,
+  ArcheryMatch,
   BOW_HEIGHT,
   BOW_REACH,
   clamp,
-  createTargets,
-  emptyScore,
-  recordArrow,
+  createRoundPlayers,
   simulateArrow,
   wrapAngle,
+  zonesFor,
   type ArcheryTarget,
+  type ArrowEventKind,
   type ArrowOutcome,
-  type ScoreState,
+  type ArrowShot,
+  type RoundPlayer,
   type TracePoint,
   type Vec3,
 } from "@ar-archery/engine";
@@ -42,6 +48,7 @@ import { createViewport, type Viewport } from "../render/viewport";
 import { ArcheryCamera } from "./camera";
 import { createCourseView, type CourseView } from "./course-view";
 import { createTargetView, type TargetView } from "./target-view";
+import { createVenueView, type VenueView } from "./venue-view";
 import { createArrowRenderer, type ArrowRenderer } from "./arrow-render";
 import { createArcherView, type ArcherView } from "./shooter-view";
 import { createInput } from "./input";
@@ -50,8 +57,9 @@ import { TournamentAudio } from "./audio";
 import { ArrowSfx } from "./sfx";
 import { scoreCue } from "./commentary";
 import { showToast, updateHud } from "../ui/state";
+import { ARENA, TARGET_MARK } from "./venue-layout";
 
-type Mode = "aim" | "flying" | "settle" | "finished";
+type Mode = "aim" | "flying" | "settle" | "moving" | "finished";
 
 interface ActiveFlight {
   readonly outcome: ArrowOutcome;
@@ -59,15 +67,32 @@ interface ActiveFlight {
   readonly shotOrigin: Vec3;
   /** Current shaft direction; refreshed each frame for the camera heading. */
   lastDirection: Vec3;
+  /** Id of the resting arrow this shot became, once it lands. */
+  restId?: number;
   index: number;
+}
+
+interface TargetMove {
+  readonly fromDistance: number;
+  readonly toDistance: number;
+  readonly startedAt: number;
+  readonly duration: number;
 }
 
 export const PLAYER_X = 0;
 export const PLAYER_Z = 0;
 export const PAD_RADIUS = 14;
-export const TARGET_COUNT = 12;
-export const ARROWS_PER_ROUND = 12;
-export const PLAYER_NAME = "Player";
+
+/** The centre of the target face, above the arena ground. */
+const TARGET_FACE_HEIGHT = 1.65;
+/** Nominal power used to solve the starting aim and preview trajectory. */
+const NOMINAL_POWER = 0.9;
+/** Seconds the target takes to be wheeled to its next mark. */
+const TARGET_MOVE_SECONDS = 1.7;
+/** Seconds to hold on the landing before the next archer steps up. */
+const SETTLE_SECONDS = 0.85;
+
+const WIND: Vec3 = { x: 0.4, y: 0, z: 0.2 };
 
 const AIM_YAW_STEP = (1.6 * Math.PI) / 180;
 const AIM_PITCH_STEP = (1.2 * Math.PI) / 180;
@@ -81,6 +106,7 @@ export class ArcheryWorld {
   private readonly course: BakedCourse;
   private readonly level: BakedLevel;
   private readonly courseView: CourseView;
+  private readonly venueView: VenueView;
   private readonly targetView: TargetView;
   private readonly cameraRig: ArcheryCamera;
   private readonly archer: ArcherView;
@@ -90,14 +116,15 @@ export class ArcheryWorld {
   private readonly audio: TournamentAudio;
   private readonly sfx: ArrowSfx;
 
+  private readonly match: ArcheryMatch;
+  private target: ArcheryTarget;
+  private targetGroundY: number;
+
   private mode: Mode = "aim";
   private aimYaw = 0;
   private aimPitch = 0.12;
-  private shooter: Vec3;
-  private targets: ArcheryTarget[] = [];
-  private hitTargetIds = new Set<number>();
-  private score: ScoreState = emptyScore(ARROWS_PER_ROUND);
-  private drawPower = 0.55;
+  private readonly shooter: Vec3;
+  private drawPower = NOMINAL_POWER;
   private drawing = false;
   private drawStartedAt = 0;
   /** Eased 0…1 bow draw used to pose the archer. */
@@ -108,6 +135,7 @@ export class ArcheryWorld {
   private poseAimEnabled = true;
   private flight: ActiveFlight | undefined;
   private settleAt = 0;
+  private targetMove: TargetMove | undefined;
   private clock = 0;
   private lastFrame = 0;
   private lastHud = 0;
@@ -115,13 +143,28 @@ export class ArcheryWorld {
   private fpsClock = 0;
   private fps = 0;
   private disposed = false;
-  /** Best score persisted for `newBest`. */
-  private bestEver = 0;
-  private matchNumber = 1;
 
-  constructor(canvas: HTMLCanvasElement, level: BakedLevel) {
+  /** Resting arrows stuck in the board, carried with the target. */
+  private readonly embeddedArrows = new Set<number>();
+  /** CSG halves of knocked-out embedded arrows, carried with the board too. */
+  private readonly embeddedSplits: Mesh[] = [];
+
+  private lastPoints = 0;
+  private lastEvent: ArrowEventKind | "none" = "none";
+  private lastImpactDistance: number | undefined;
+  private lastPlayerName = "";
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    level: BakedLevel,
+    players: readonly RoundPlayer[],
+  ) {
     this.level = level;
     this.course = level.course;
+    const roster =
+      players.length === 0 ? createRoundPlayers(["Player 1"]) : players;
+    this.match = new ArcheryMatch(roster);
+
     this.viewport = createViewport(canvas);
     this.viewport.setBackground(0xa9cbe0);
 
@@ -132,7 +175,8 @@ export class ArcheryWorld {
     scene.add(new AmbientLight(0xbdd7e6, 0.85));
 
     this.courseView = createCourseView(scene, level);
-    this.targetView = createTargetView(scene, this.course);
+    this.venueView = createVenueView(scene, this.course, this.courseView.water);
+    this.targetView = createTargetView(scene);
     this.cameraRig = new ArcheryCamera(this.viewport.camera, this.course);
     this.arrows = createArrowRenderer(scene);
 
@@ -143,6 +187,7 @@ export class ArcheryWorld {
     this.archer = createArcherView(scene);
     this.archer.root.position.set(PLAYER_X, shooterGround, PLAYER_Z);
     this.archer.setDraw(0);
+    this.archer.setPlayerColour(this.match.currentPlayer.colour);
 
     // Trajectory preview line.
     this.aimLine = new Line2(
@@ -156,16 +201,11 @@ export class ArcheryWorld {
     );
     scene.add(this.aimLine);
 
-    this.targets = createTargets(
-      this.course,
-      { x: PLAYER_X, y: shooterGround, z: PLAYER_Z },
-      TARGET_COUNT,
-      this.course.spec.seed,
-    );
-    this.targetView.setTargets(this.targets);
-
-    // Initial aim at the nearest target.
-    this.aimAtNearest();
+    const placed = this.targetForDistance(this.match.targetDistance);
+    this.target = placed.target;
+    this.targetGroundY = placed.groundY;
+    this.targetView.setTarget(this.target, this.targetGroundY);
+    this.aimAtTarget(NOMINAL_POWER);
 
     this.audio = new TournamentAudio();
     this.sfx = new ArrowSfx({ muted: this.audio.isMuted });
@@ -190,7 +230,10 @@ export class ArcheryWorld {
 
     this.viewport.renderer.setAnimationLoop((time) => this.frame(time));
     this.beginAim(0);
-    this.audio.commentary("matchStart", { player: PLAYER_NAME });
+    this.audio.commentary("matchStart", {
+      player: this.match.currentPlayer.name,
+      match: 1,
+    });
   }
 
   get canShoot(): boolean {
@@ -321,6 +364,7 @@ export class ArcheryWorld {
     const drawPower = clamp(power, 0.12, 1);
     this.drawPower = drawPower;
     this.drawing = false;
+    this.match.beginShot();
 
     const aimYaw = this.effectiveAimYaw();
     const aimPitch = this.effectiveAimPitch();
@@ -331,16 +375,13 @@ export class ArcheryWorld {
       z: this.shooter.z + forward.z * BOW_REACH,
     };
 
-    const shot = {
+    const shot: ArrowShot = {
       power: drawPower,
       aimYaw,
       aimPitch,
-      wind: { x: 0.4, y: 0, z: 0.2 }, // light crosswind, shown in HUD
+      wind: WIND,
     };
 
-    const activeTargets = this.targets.filter(
-      (t) => !this.hitTargetIds.has(t.id),
-    );
     const restingBodies = this.arrows.resting.map((a) => ({
       id: a.id,
       shaftCenter: a.shaftCenter,
@@ -355,31 +396,31 @@ export class ArcheryWorld {
         this.level,
         origin,
         shot,
-        activeTargets,
+        [this.target],
         restingBodies,
       );
     } catch (error) {
       console.warn("Rapier unavailable; using preview simulator.", error);
-      outcome = simulateArrow(this.course, origin, shot, activeTargets);
+      outcome = simulateArrow(this.course, origin, shot, [this.target]);
     }
 
-    const shotOrigin = origin;
-    // Last shaft direction from the trace tail.
     const lastDirection = lastTraceDirection(outcome);
+    const player = this.match.currentPlayer;
+    const arrowNumber =
+      (this.match.snapshot().players[this.match.active]?.arrows ?? 0) + 1;
 
     this.mode = "flying";
     this.flight = {
       outcome,
       startedAt: this.clock,
-      shotOrigin,
+      shotOrigin: origin,
       lastDirection,
       index: 0,
     };
     this.aimLine.visible = false;
     this.audio.commentary("release", {
-      player: PLAYER_NAME,
-      arrowNumber: this.score.arrowsShot + 1,
-      arrowsLeft: this.score.arrowsPerRound - this.score.arrowsShot - 1,
+      player: player.name,
+      arrowNumber,
     });
     this.arrows.placeFlight(origin, lastDirection);
     this.sfx.release(drawPower);
@@ -393,14 +434,34 @@ export class ArcheryWorld {
     return this.shoot(power);
   }
 
+  /** Restart the whole tournament with the same roster. */
   resetRound(): void {
-    this.score = emptyScore(ARROWS_PER_ROUND);
-    this.hitTargetIds = new Set();
-    this.targetView.setTargets(this.targets);
+    this.match.reset();
+    this.flight = undefined;
+    this.targetMove = undefined;
+    this.mode = "aim";
+    this.drawing = false;
+    this.drawPower = NOMINAL_POWER;
+    this.lastEvent = "none";
+    this.lastPoints = 0;
+    this.lastImpactDistance = undefined;
+    this.lastPlayerName = "";
+    this.embeddedArrows.clear();
+    this.clearEmbeddedSplits();
     this.arrows.clear();
-    showToast("Round reset.", "info");
+    this.sfx.stopFlight();
+
+    const placed = this.targetForDistance(this.match.targetDistance);
+    this.target = placed.target;
+    this.targetGroundY = placed.groundY;
+    this.targetView.setTarget(this.target, this.targetGroundY);
+
+    showToast("The tournament is reset.", "info");
     this.beginAim(this.clock);
-    this.audio.commentary("matchStart", { player: PLAYER_NAME });
+    this.audio.commentary("matchStart", {
+      player: this.match.currentPlayer.name,
+      match: 1,
+    });
   }
 
   startAudio(): void {
@@ -416,29 +477,130 @@ export class ArcheryWorld {
     return muted;
   }
 
-  private aimAtNearest(): void {
-    let nearest: ArcheryTarget | undefined;
-    let bestDistance = Infinity;
-    for (const target of this.targets) {
-      const d = Math.hypot(
-        target.position.x - this.shooter.x,
-        target.position.z - this.shooter.z,
-      );
-      if (d < bestDistance) {
-        bestDistance = d;
-        nearest = target;
-      }
+  /** Build the single tournament target at a mark down the lane. */
+  private targetForDistance(distance: number): {
+    readonly target: ArcheryTarget;
+    readonly groundY: number;
+  } {
+    const z = PLAYER_Z - distance;
+    const groundY = heightAt(this.course, PLAYER_X, z);
+    const radius = TARGET_MARK.radius;
+    return {
+      groundY,
+      target: {
+        id: 1,
+        position: {
+          x: PLAYER_X,
+          y: groundY + TARGET_FACE_HEIGHT,
+          z,
+        },
+        normal: { x: 0, y: 0, z: 1 },
+        radius,
+        zones: zonesFor(radius),
+        label: "Tournament target",
+      },
+    };
+  }
+
+  /**
+   * Place the target at a new distance and carry every arrow (and split piece)
+   * stuck in the board by the same translation.
+   */
+  private setTargetDistance(distance: number): void {
+    const previous = this.target;
+    const placed = this.targetForDistance(distance);
+    this.target = placed.target;
+    this.targetGroundY = placed.groundY;
+    this.targetView.setTarget(this.target, this.targetGroundY);
+
+    const delta: Vec3 = {
+      x: this.target.position.x - previous.position.x,
+      y: this.target.position.y - previous.position.y,
+      z: this.target.position.z - previous.position.z,
+    };
+    if (Math.abs(delta.x) + Math.abs(delta.y) + Math.abs(delta.z) < 1e-6) {
+      return;
     }
-    if (nearest === undefined) return;
-    const dx = nearest.position.x - this.shooter.x;
-    const dz = nearest.position.z - this.shooter.z;
-    const horizontal = Math.hypot(dx, dz) || 1;
+    for (const id of this.embeddedArrows) {
+      this.arrows.translate(id, delta);
+    }
+    for (const piece of this.embeddedSplits) {
+      piece.position.set(
+        piece.position.x + delta.x,
+        piece.position.y + delta.y,
+        piece.position.z + delta.z,
+      );
+    }
+  }
+
+  /**
+   * Point the bow at the target centre for a nominal-power shot. The pitch is
+   * found by simulating: higher angles lift the arrow at the target plane, so
+   * a short binary search lands the aim on the middle of the face.
+   */
+  private aimAtTarget(power = NOMINAL_POWER): void {
+    const target = this.target;
+    const dx = target.position.x - this.shooter.x;
+    const dz = target.position.z - this.shooter.z;
     this.aimYaw = wrapAngle(Math.atan2(dx, -dz));
-    this.aimPitch = clamp(
-      Math.atan2(nearest.position.y - this.shooter.y, horizontal) + 0.05,
-      PITCH_MIN,
-      PITCH_MAX,
-    );
+    this.aimPitch = this.solvePitch(power);
+  }
+
+  private solvePitch(power: number): number {
+    const target = this.target;
+    const origin: Vec3 = {
+      x: this.shooter.x,
+      y: this.shooter.y,
+      z: this.shooter.z,
+    };
+    const yaw = this.aimYaw;
+    const errorAt = (pitch: number): number => {
+      const shot: ArrowShot = {
+        power,
+        aimYaw: yaw,
+        aimPitch: pitch,
+        wind: WIND,
+      };
+      let outcome: ArrowOutcome;
+      try {
+        outcome = simulateArrow(this.course, origin, shot, []);
+      } catch {
+        return 0;
+      }
+      const trace = outcome.trace;
+      const planeZ = target.position.z;
+      let yAtPlane: number | undefined;
+      for (let i = 1; i < trace.length; i++) {
+        const a = trace[i - 1]!;
+        const b = trace[i]!;
+        if (
+          (a.z - planeZ) * (b.z - planeZ) <= 0 &&
+          Math.abs(b.z - a.z) > 1e-9
+        ) {
+          const f = (planeZ - a.z) / (b.z - a.z);
+          yAtPlane = a.y + (b.y - a.y) * f;
+          break;
+        }
+      }
+      if (yAtPlane === undefined) {
+        // The shot fell short of the mark: bias the search upwards.
+        return outcome.final.y - target.position.y - 10;
+      }
+      return yAtPlane - target.position.y;
+    };
+
+    let lo = PITCH_MIN;
+    let hi = PITCH_MAX;
+    const lowError = errorAt(lo);
+    const highError = errorAt(hi);
+    if (lowError > 0) return lo;
+    if (highError < 0) return hi;
+    for (let i = 0; i < 18; i++) {
+      const mid = (lo + hi) / 2;
+      if (errorAt(mid) < 0) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) / 2;
   }
 
   private frame(timeMs: number): void {
@@ -450,6 +612,7 @@ export class ArcheryWorld {
     this.clock = time;
 
     this.updateFlight(time);
+    if (this.mode === "moving") this.updateTargetMove(time);
 
     if (this.drawing) {
       this.drawPower = drawPowerFor(performance.now() - this.drawStartedAt);
@@ -484,6 +647,7 @@ export class ArcheryWorld {
     this.cameraRig.update(dt);
     this.courseView.update(time);
     this.courseView.updateLod(this.viewport.camera);
+    this.venueView.update(time);
 
     this.frames += 1;
     if (time - this.fpsClock >= 0.5) {
@@ -498,6 +662,33 @@ export class ArcheryWorld {
     }
 
     this.viewport.renderer.render(this.viewport.scene, this.viewport.camera);
+  }
+
+  private updateTargetMove(time: number): void {
+    const move = this.targetMove;
+    if (move === undefined) return;
+    const t = clamp((time - move.startedAt) / move.duration, 0, 1);
+    const eased = t * t * (3 - 2 * t);
+    this.setTargetDistance(
+      move.fromDistance + (move.toDistance - move.fromDistance) * eased,
+    );
+    if (t < 1) return;
+
+    this.targetMove = undefined;
+    this.match.startAiming();
+    this.beginAim(time);
+    const player = this.match.currentPlayer;
+    showToast(
+      `Round ${this.match.roundNumber}: ${player.name} to shoot at ${Math.round(
+        this.match.targetDistance,
+      )} m.`,
+      "info",
+    );
+    this.audio.commentary("archerReady", {
+      player: player.name,
+      arrowNumber: 1,
+      arrowsLeft: this.match.roundCountValue,
+    });
   }
 
   private flightPoint(time: number): Vec3 {
@@ -563,28 +754,36 @@ export class ArcheryWorld {
     time: number,
   ): void {
     void shotOrigin;
-    const before = this.score;
-    this.score = recordArrow(this.score, outcome);
-
     const terminal = outcome.events[outcome.events.length - 1];
     const result = outcome.result;
     const points = outcome.targetHit?.points ?? 0;
+    const player = this.match.currentPlayer;
+    const previousDistance = this.match.targetDistance;
+
+    this.match.record(points, result === "target" && points > 0);
+
+    this.lastPoints = points;
+    this.lastEvent = result;
+    this.lastImpactDistance = outcome.targetHit?.impactDistance;
+    this.lastPlayerName = player.name;
 
     this.sfx.stopFlight();
     this.sfx.impact(result);
 
-    if (result === "target" && outcome.targetHit !== undefined) {
-      this.hitTargetIds.add(outcome.targetHit.targetId);
-      this.targetView.setTargets(
-        this.targets.filter((t) => !this.hitTargetIds.has(t.id)),
-      );
-    }
-
     // Resting arrows for arrow-on-arrow knockout.
+    let struckEmbedded = false;
     if (result === "arrowOnArrow") {
       const struckId = terminal?.arrowId;
       if (struckId !== undefined) {
-        this.arrows.knockOut(struckId, terminal?.position ?? outcome.final);
+        const pieces = this.arrows.knockOut(
+          struckId,
+          terminal?.position ?? outcome.final,
+        );
+        if (pieces !== undefined && this.embeddedArrows.delete(struckId)) {
+          // The struck arrow was in the board, so its halves travel with it.
+          struckEmbedded = true;
+          this.embeddedSplits.push(...pieces);
+        }
       }
     }
 
@@ -594,78 +793,94 @@ export class ArcheryWorld {
       result === "tree" ||
       result === "arrowOnArrow"
     ) {
-      this.arrows.restFlight(outcome.final, lastDirection);
+      const placed = this.arrows.restFlight(outcome.final, lastDirection);
+      if (
+        result === "target" ||
+        (result === "arrowOnArrow" && struckEmbedded)
+      ) {
+        this.embeddedArrows.add(placed.id);
+      }
     } else {
       this.arrows.hideFlight();
     }
 
-    const arrowsLeft = Math.max(
-      0,
-      this.score.arrowsPerRound - this.score.arrowsShot,
-    );
-
-    // Commentary + toast.
+    // Commentary + toast for the shot just taken.
     if (result === "target") {
-      const zone = outcome.targetHit;
       const message =
         points >= 10
           ? `Gold, gold, gold! Perfect ${points}.`
           : `${points} point${points === 1 ? "" : "s"}!`;
-      showToast(message, points >= 7 ? "good" : "info");
-      if (points > before.best) {
-        // in-match best arrow
-      }
+      showToast(`${player.name}: ${message}`, points >= 7 ? "good" : "info");
     } else if (result === "arrowOnArrow") {
-      showToast("Arrow split! Another arrow knocked out.", "good");
+      showToast(`${player.name} split an arrow!`, "good");
     } else if (result === "tree") {
-      showToast("Into the trees — no score.", "warn");
+      showToast(`${player.name}: into the trees — no score.`, "warn");
     } else if (result === "water") {
-      showToast("Into the water — no score.", "warn");
+      showToast(`${player.name}: into the water — no score.`, "warn");
     } else if (result === "ob") {
-      showToast("Out of bounds — no score.", "warn");
+      showToast(`${player.name}: out of bounds — no score.`, "warn");
     } else {
-      showToast("Missed the target.", "info");
+      showToast(`${player.name}: missed the target.`, "info");
     }
 
-    const commentaryContext = {
-      player: PLAYER_NAME,
-      points,
-      score: this.score.score,
-      arrowsLeft,
-      arrowNumber: this.score.arrowsShot,
-      impactDistance:
-        outcome.targetHit !== undefined
-          ? Math.round(outcome.targetHit.impactDistance * 1000)
-          : undefined,
-      impactMm:
-        outcome.targetHit !== undefined
-          ? Math.round(outcome.targetHit.impactDistance * 1000)
-          : undefined,
-    };
-    if (result === "arrowOnArrow") {
-      this.audio.commentary("arrowOnArrow", commentaryContext);
-    } else {
-      this.audio.commentary(scoreCue(points), commentaryContext);
-    }
+    this.audio.commentary(
+      result === "arrowOnArrow" ? "arrowOnArrow" : scoreCue(points),
+      {
+        player: player.name,
+        points,
+        score: this.match.snapshot().players[this.match.active]?.score ?? 0,
+        arrowNumber:
+          this.match.snapshot().players[this.match.active]?.arrows ?? 0,
+        arrowsLeft: Math.max(
+          0,
+          this.match.roundCountValue -
+            (this.match.snapshot().players[this.match.active]?.arrows ?? 0),
+        ),
+        impactDistance:
+          outcome.targetHit !== undefined
+            ? Math.round(outcome.targetHit.impactDistance * 1000)
+            : undefined,
+        impactMm:
+          outcome.targetHit !== undefined
+            ? Math.round(outcome.targetHit.impactDistance * 1000)
+            : undefined,
+      },
+    );
 
-    if (this.score.finished) {
-      this.mode = "finished";
-      const accuracy = Math.round(accuracyOf(this.score) * 100);
-      if (this.score.score > this.bestEver) {
-        this.bestEver = this.score.score;
-      }
-      // Free the mouse so the match-complete card is clickable.
-      window.dispatchEvent(new CustomEvent("archery:releasepointer"));
-      showToast(`Round complete — ${this.score.score} points!`, "good");
-      this.audio.commentary("matchOver", {
-        player: PLAYER_NAME,
-        score: this.score.score,
-        best: this.bestEver,
-        accuracy,
-      });
-    } else {
+    const advance = this.match.advance();
+    if (advance === "nextPlayer") {
       this.mode = "settle";
-      this.settleAt = time + 0.85;
+      this.settleAt = time + SETTLE_SECONDS;
+    } else if (advance === "nextRound") {
+      this.mode = "moving";
+      this.targetMove = {
+        fromDistance: previousDistance,
+        toDistance: this.match.targetDistance,
+        startedAt: time,
+        duration: TARGET_MOVE_SECONDS,
+      };
+      showToast("The target is carried further down the range…", "info");
+    } else {
+      this.mode = "finished";
+      const snapshot = this.match.snapshot();
+      const leader = [...snapshot.players].sort((a, b) => b.score - a.score)[0];
+      // Free the mouse so the tournament-complete card is clickable.
+      window.dispatchEvent(new CustomEvent("archery:releasepointer"));
+      showToast(
+        leader === undefined
+          ? "Tournament complete!"
+          : `${leader.name} wins the tournament with ${leader.score} points!`,
+        "good",
+      );
+      this.audio.commentary("matchOver", {
+        player: leader?.name ?? player.name,
+        score: leader?.score ?? 0,
+        best: leader?.best ?? 0,
+        accuracy:
+          leader === undefined || leader.arrows === 0
+            ? 0
+            : Math.round((leader.hits / leader.arrows) * 100),
+      });
     }
 
     this.publishHud();
@@ -673,23 +888,29 @@ export class ArcheryWorld {
 
   private runSettle(time: number): void {
     this.beginAim(time);
-    const arrowsLeft = this.score.arrowsPerRound - this.score.arrowsShot;
+    const player = this.match.currentPlayer;
+    const tally = this.match.snapshot().players[this.match.active];
     this.audio.commentary("archerReady", {
-      player: PLAYER_NAME,
-      arrowNumber: this.score.arrowsShot + 1,
-      arrowsLeft,
-      score: this.score.score,
+      player: player.name,
+      arrowNumber: (tally?.arrows ?? 0) + 1,
+      arrowsLeft: Math.max(
+        0,
+        this.match.roundCountValue - (tally?.arrows ?? 0),
+      ),
+      score: tally?.score ?? 0,
     });
   }
 
   private beginAim(time: number): void {
-    this.mode = this.score.finished ? "finished" : "aim";
+    this.mode = this.match.finished ? "finished" : "aim";
     this.flight = undefined;
     this.sfx.stopFlight();
     this.aimLine.visible = this.mode === "aim";
     this.drawing = false;
-    this.drawPower = 0.55;
+    this.drawPower = NOMINAL_POWER;
     if (this.mode === "aim") {
+      this.archer.setPlayerColour(this.match.currentPlayer.colour);
+      this.aimAtTarget(NOMINAL_POWER);
       this.cameraRig.address(
         this.shooter,
         this.effectiveAimYaw(),
@@ -710,15 +931,15 @@ export class ArcheryWorld {
       y: this.shooter.y + forward.y * BOW_REACH,
       z: this.shooter.z + forward.z * BOW_REACH,
     };
-    const shot = {
-      power: this.drawing ? this.drawPower : Math.max(0.35, this.drawPower),
+    const shot: ArrowShot = {
+      power: this.drawing ? this.drawPower : NOMINAL_POWER,
       aimYaw,
       aimPitch,
-      wind: { x: 0.4, y: 0, z: 0.2 },
+      wind: WIND,
     };
     let outcome: ArrowOutcome;
     try {
-      outcome = simulateArrow(this.course, origin, shot, []);
+      outcome = simulateArrow(this.course, origin, shot, [this.target]);
     } catch {
       return;
     }
@@ -731,37 +952,55 @@ export class ArcheryWorld {
   }
 
   private publishHud(): void {
-    const accuracy = Math.round(accuracyOf(this.score) * 100);
+    const snapshot = this.match.snapshot();
+    const active = snapshot.players[snapshot.active];
+    const arrows = active?.arrows ?? 0;
+    const accuracy =
+      active === undefined || active.arrows === 0
+        ? 0
+        : Math.round((active.hits / active.arrows) * 100);
     updateHud({
-      score: this.score.score,
-      arrowsShot: this.score.arrowsShot,
-      arrowsPerRound: this.score.arrowsPerRound,
-      arrowsLeft: Math.max(
-        0,
-        this.score.arrowsPerRound - this.score.arrowsShot,
-      ),
-      hits: this.score.hits,
+      playerName: snapshot.currentPlayer.name,
+      playerColour: snapshot.currentPlayer.colour,
+      roundNumber: snapshot.roundNumber,
+      roundCount: snapshot.roundCount,
+      targetDistance: Math.round(snapshot.targetDistance),
+      players: snapshot.players,
+      currentPlayerId: snapshot.currentPlayer.id,
+      score: active?.score ?? 0,
+      arrowsShot: arrows,
+      arrowsPerRound: snapshot.roundCount,
+      arrowsLeft: Math.max(0, snapshot.roundCount - arrows),
+      hits: active?.hits ?? 0,
       accuracy,
-      best: this.score.best,
-      lastPoints: this.score.lastPoints,
-      lastEvent: this.score.lastEvent,
+      best: active?.best ?? 0,
+      lastPoints: this.lastPoints,
+      lastEvent: this.lastEvent,
       lastImpactDistance:
-        this.score.lastImpactDistance === undefined
+        this.lastImpactDistance === undefined
           ? undefined
-          : Math.round(this.score.lastImpactDistance * 1000),
+          : Math.round(this.lastImpactDistance * 1000),
+      lastPlayerName: this.lastPlayerName,
       aimYawDegrees: Math.round((this.effectiveAimYaw() * 180) / Math.PI),
       aimPitchDegrees: Math.round((this.effectiveAimPitch() * 180) / Math.PI),
       drawing: this.drawing,
       drawPower: this.drawPower,
       mode: this.mode,
-      targetsRemaining: this.targets.length - this.hitTargetIds.size,
-      targetsTotal: this.targets.length,
+      targetsRemaining: 1,
+      targetsTotal: 1,
       fps: this.fps,
-      playerName: PLAYER_NAME,
       final: this.mode === "finished",
-      matchNumber: this.matchNumber,
+      matchNumber: 1,
       canShoot: this.canShoot,
     });
+  }
+
+  private clearEmbeddedSplits(): void {
+    for (const piece of this.embeddedSplits) {
+      this.viewport.scene.remove(piece);
+      piece.geometry.dispose();
+    }
+    this.embeddedSplits.length = 0;
   }
 
   dispose(): void {
@@ -770,7 +1009,9 @@ export class ArcheryWorld {
     this.viewport.renderer.setAnimationLoop(null);
     this.archer.dispose();
     this.arrows.dispose();
+    this.clearEmbeddedSplits();
     this.targetView.dispose();
+    this.venueView.dispose();
     this.courseView.dispose();
     this.sfx.dispose();
     this.audio.dispose();
@@ -837,4 +1078,5 @@ const setChainedPositions = (
 export const createWorld = (
   canvas: HTMLCanvasElement,
   level: BakedLevel,
-): ArcheryWorld => new ArcheryWorld(canvas, level);
+  players: readonly RoundPlayer[],
+): ArcheryWorld => new ArcheryWorld(canvas, level, players);

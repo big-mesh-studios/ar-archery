@@ -6,3 +6,4 @@ export * from "./targets";
 export * from "./scoring";
 export * from "./arrow-on-arrow";
 export * from "./tree-hit";
+export * from "./match";

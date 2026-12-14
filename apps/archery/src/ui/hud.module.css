@@ -817,3 +817,397 @@ kbd {
     display: none;
   }
 }
+
+/* ── Player setup ─────────────────────────────────────────────────────────── */
+
+.setup {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  display: grid;
+  place-items: center;
+  padding: clamp(0.75rem, 2.5vw, 2rem);
+  overflow-y: auto;
+  color: #e9f2e9;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(64, 96, 58, 0.5), transparent 55%),
+    radial-gradient(circle at 15% 85%, rgba(76, 58, 92, 0.32), transparent 45%),
+    rgba(10, 14, 11, 0.96);
+}
+
+.setupCard {
+  width: min(40rem, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  padding: clamp(1.2rem, 3vw, 1.9rem);
+  border: 1px solid rgba(196, 214, 168, 0.2);
+  border-radius: 1.4rem;
+  background: rgba(18, 24, 17, 0.95);
+  box-shadow:
+    0 30px 80px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.setupHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.setupTitle {
+  margin: 1rem 0 0.35rem;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.6rem, 4vw, 2.2rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.setupSub {
+  margin: 0;
+  color: #a8b8a0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.playerList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.playerRow {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid rgba(196, 214, 168, 0.14);
+  border-radius: 0.8rem;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.playerOrdinal {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 50%;
+  color: #0b120b;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.playerNameField {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.playerNameField input {
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(196, 214, 168, 0.24);
+  border-radius: 0.55rem;
+  outline: none;
+  background: rgba(6, 12, 8, 0.85);
+  color: inherit;
+  font: inherit;
+}
+
+.playerNameField input:focus {
+  border-color: #d9b13b;
+  box-shadow:
+    0 0 0 3px rgba(217, 177, 59, 0.16),
+    0 0 18px rgba(217, 177, 59, 0.2);
+}
+
+.rowActions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.setupIconButton {
+  display: grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border: 1px solid rgba(196, 214, 168, 0.18);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.04);
+  color: #d2dfca;
+  font-size: 0.72rem;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.setupIconButton:hover:not(:disabled) {
+  border-color: #d9b13b;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(217, 177, 59, 0.3);
+}
+
+.setupIconButton:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.setupIconButtonDanger:hover:not(:disabled) {
+  border-color: #f87171;
+  box-shadow: 0 0 12px rgba(248, 113, 113, 0.3);
+}
+
+.setupAddRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.setupGhostButton {
+  padding: 0.42rem 0.85rem;
+  border: 1px dashed rgba(196, 214, 168, 0.32);
+  border-radius: 0.55rem;
+  background: transparent;
+  color: #d2dfca;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.setupGhostButton:hover {
+  border-color: #d9b13b;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(217, 177, 59, 0.25);
+}
+
+.setupGhostChip {
+  border-style: solid;
+  border-color: rgba(196, 214, 168, 0.18);
+}
+
+.setupFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(196, 214, 168, 0.14);
+}
+
+.controlsHint {
+  flex: 1 1 18rem;
+  margin: 0;
+  color: #8b9b82;
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.controlsHint strong {
+  color: #f0d78b;
+}
+
+.setupStart {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.8rem 1.3rem;
+  border: 1px solid rgba(217, 177, 59, 0.6);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #e9c75a, #b8862f);
+  color: #221605;
+  font-size: 0.88rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow:
+    0 10px 30px rgba(184, 134, 47, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.setupStart:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 14px 34px rgba(184, 134, 47, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.setupStart:focus-visible {
+  outline: 2px solid #fff3c9;
+  outline-offset: 3px;
+}
+
+.setupStart:active {
+  transform: translateY(0);
+}
+
+.startCount {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(34, 22, 5, 0.18);
+  font-size: 0.72rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Tournament scorecard ─────────────────────────────────────────────────── */
+
+.topStack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.playerStrip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  max-height: 5.4rem;
+  padding: 0.05rem 0.1rem;
+  overflow-y: auto;
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+
+.playerStrip::-webkit-scrollbar {
+  display: none;
+}
+
+.playerChip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  padding: 0.24rem 0.55rem;
+  border: 1px solid rgba(134, 239, 172, 0.16);
+  border-radius: 999px;
+  background: rgba(6, 16, 12, 0.8);
+  color: #dceae0;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.playerChipActive {
+  border-color: rgba(233, 185, 73, 0.72);
+  background: rgba(31, 27, 13, 0.92);
+  box-shadow: 0 0 14px rgba(233, 185, 73, 0.24);
+}
+
+.playerDot {
+  flex: 0 0 auto;
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.playerChipName {
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playerChipScore {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.shotPlayer {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+/* Final standings */
+
+.finalCard {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+
+.finalWinner {
+  color: var(--gold);
+  font-size: 1.9rem;
+  line-height: 1.05;
+}
+
+.standings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  width: 100%;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.standingRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid rgba(134, 239, 172, 0.14);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.8rem;
+}
+
+.standingRow:first-child {
+  border-color: rgba(233, 185, 73, 0.42);
+  background: rgba(233, 185, 73, 0.08);
+}
+
+.standingPlace {
+  width: 1.1rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.standingName {
+  min-width: 0;
+  overflow: hidden;
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standingMeta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.standingScore {
+  min-width: 2.2rem;
+  color: var(--gold);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

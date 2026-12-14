@@ -1,26 +1,28 @@
-/** Scoring targets on stands, rendered with a painted concentric-ring face. */
+/**
+ * The single tournament target: a painted WA face on a straw boss, lashed to a
+ * wheeled wooden frame. The venue carries it further down the lane between
+ * rounds, so every mesh lives in one group whose position the world can move.
+ */
 
 import {
+  BoxGeometry,
   CylinderGeometry,
   Group,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PlaneGeometry,
-  Quaternion,
   Texture,
-  Vector3,
+  type BufferGeometry,
   type Scene,
 } from "@random-mesh/rmsl/scene";
-import { heightAt, type BakedCourse } from "@ar-archery/course";
 import type { ArcheryTarget } from "@ar-archery/engine";
 import { BLACK, BLUE, GOLD, RED, WHITE } from "@ar-archery/engine";
 
 export interface TargetView {
   readonly group: Group;
-  /** Re-render which targets remain standing. */
-  setTargets(targets: readonly ArcheryTarget[]): void;
+  /** Place the target: `groundY` is the arena ground under its frame. */
+  setTarget(target: ArcheryTarget, groundY: number): void;
   dispose(): void;
 }
 
@@ -78,128 +80,108 @@ export const createTargetTexture = (
   return canvas;
 };
 
-export const createTargetView = (
-  scene: Scene,
-  course: BakedCourse,
-): TargetView => {
+export const createTargetView = (scene: Scene): TargetView => {
   const group = new Group();
-  group.name = "targets";
+  group.name = "tournament-target";
   scene.add(group);
 
-  const poleMaterial = new MeshLambertMaterial({ color: 0x4a3a2a });
-  const footMaterial = new MeshLambertMaterial({ color: 0x333333 });
-  const disposables: { dispose(): void }[] = [];
+  const wood = new MeshLambertMaterial({ color: 0x6b4526 });
+  const iron = new MeshLambertMaterial({ color: 0x4a4c52 });
+  const straw = new MeshLambertMaterial({ color: 0xc39a5a });
+  const rope = new MeshLambertMaterial({ color: 0xb9a274 });
 
-  let rendered = new Map<number, Group>();
-
-  const clear = (): void => {
-    for (const child of rendered.values()) group.remove(child);
-    rendered = new Map();
+  const geometries: BufferGeometry[] = [];
+  const track = <T extends BufferGeometry>(geometry: T): T => {
+    geometries.push(geometry);
+    return geometry;
   };
 
-  const makeTarget = (target: ArcheryTarget): Group => {
-    const holder = new Group();
-    const x = target.position.x;
-    const z = target.position.z;
-    const ground = heightAt(course, x, z);
-    const faceCentre = target.position;
+  // Wheeled sled the boss is lashed to.
+  const deck = new Mesh(track(new BoxGeometry(2.5, 0.18, 1.15)), wood);
+  deck.position.y = 0.42;
+  group.add(deck);
 
-    // Face: textured square plane sized to the scoring diameter.
-    const faceGeometry = new PlaneGeometry(
-      target.radius * 2,
-      target.radius * 2,
-    );
-    const texture = new Texture(createTargetTexture(target));
-    const faceMaterial = new MeshBasicMaterial({
+  const axle = new Mesh(track(new CylinderGeometry(0.07, 0.07, 2.2, 6)), iron);
+  axle.rotation.z = Math.PI / 2;
+  axle.position.set(0, 0.3, 0);
+  group.add(axle);
+
+  const wheelGeometry = track(new CylinderGeometry(0.3, 0.3, 0.14, 10));
+  for (const x of [-0.95, 0.95]) {
+    const wheel = new Mesh(wheelGeometry, wood);
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.set(x, 0.3, 0);
+    group.add(wheel);
+  }
+
+  // Two uprights and a crossbar behind the face.
+  const uprightGeometry = track(new BoxGeometry(0.13, 2.3, 0.13));
+  for (const x of [-0.62, 0.62]) {
+    const upright = new Mesh(uprightGeometry, wood);
+    upright.position.set(x, 1.45, -0.3);
+    group.add(upright);
+  }
+  const crossbar = new Mesh(track(new BoxGeometry(1.5, 0.12, 0.12)), wood);
+  crossbar.position.set(0, 2.55, -0.3);
+  group.add(crossbar);
+
+  // Straw boss: a square box, then the painted face on its front (local z=0,
+  // which is exactly the scoring plane the engine tests).
+  const boss = new Mesh(track(new BoxGeometry(2.3, 2.3, 0.2)), straw);
+  boss.position.set(0, 1.65, -0.11);
+  group.add(boss);
+
+  const bossTrim = new Mesh(track(new BoxGeometry(2.42, 2.42, 0.1)), rope);
+  bossTrim.position.set(0, 1.65, -0.18);
+  group.add(bossTrim);
+
+  let faceMesh: Mesh | undefined;
+  let faceTexture: Texture | undefined;
+  let faceGeometry: PlaneGeometry | undefined;
+  let faceRadius = 0;
+
+  const buildFace = (target: ArcheryTarget): void => {
+    if (faceMesh !== undefined) group.remove(faceMesh);
+    faceGeometry?.dispose();
+    faceTexture?.dispose();
+    faceRadius = target.radius;
+    faceTexture = new Texture(createTargetTexture(target));
+    faceGeometry = new PlaneGeometry(target.radius * 2, target.radius * 2);
+    const material = new MeshBasicMaterial({
       color: 0xffffff,
-      map: texture,
+      map: faceTexture,
     });
-    const face = new Mesh(faceGeometry, faceMaterial);
-    face.position.set(faceCentre.x, faceCentre.y, faceCentre.z);
-
-    // Face orientation: plane +z toward `target.normal`.
-    const normal = new Vector3(target.normal.x, 0, target.normal.z).normalize();
-    const matrix = new Matrix4();
-    const eye = normal
-      .clone()
-      .add(new Vector3(faceCentre.x, faceCentre.y, faceCentre.z));
-    matrix.lookAt(
-      eye,
-      new Vector3(faceCentre.x, faceCentre.y, faceCentre.z),
-      new Vector3(0, 1, 0),
-    );
-    const q = new Quaternion();
-    q.setFromRotationMatrix(matrix);
-    face.quaternion.copy(q);
-    face.name = `target-${target.id}-face`;
-    holder.add(face);
-
-    // Stand: single pole + foot + crossbar at the back of the target.
-    const poleHeight = Math.max(
-      0.3,
-      faceCentre.y - ground - target.radius * 0.25,
-    );
-    const poleGeometry = new CylinderGeometry(0.045, 0.055, poleHeight, 6);
-    const pole = new Mesh(poleGeometry, poleMaterial);
-    // Pole stands slightly behind the face along -normal.
-    const poleOffset = normal.clone().multiplyScalar(-target.radius * 0.2);
-    pole.position.set(
-      x + poleOffset.x,
-      ground + poleHeight / 2,
-      z + poleOffset.z,
-    );
-    holder.add(pole);
-
-    const footGeometry = new CylinderGeometry(0.16, 0.2, 0.05, 8);
-    const foot = new Mesh(footGeometry, footMaterial);
-    foot.position.set(x + poleOffset.x, ground + 0.025, z + poleOffset.z);
-    holder.add(foot);
-
-    // A second leg on the other side keeps a two-legged stand.
-    const legGeometry = new CylinderGeometry(0.035, 0.045, poleHeight, 6);
-    const leg2 = new Mesh(legGeometry, poleMaterial);
-    const legOffset = normal.clone().multiplyScalar(-target.radius * 0.2);
-    const sideways = new Vector3(0, 1, 0);
-    const rightAxis = new Vector3().crossVectors(sideways, normal);
-    const sideScale = target.radius * 0.45;
-    const rightLen = rightAxis.length();
-    const side =
-      rightLen > 1e-4
-        ? rightAxis.multiplyScalar(sideScale / rightLen)
-        : new Vector3(sideScale, 0, 0);
-    leg2.position.set(
-      x + legOffset.x + side.x,
-      ground + poleHeight / 2,
-      z + legOffset.z + side.z,
-    );
-    holder.add(leg2);
-
-    const foot2 = new Mesh(
-      new CylinderGeometry(0.14, 0.18, 0.05, 8),
-      footMaterial,
-    );
-    foot2.position.set(leg2.position.x, ground + 0.025, leg2.position.z);
-    holder.add(foot2);
-
-    disposables.push(faceGeometry, poleGeometry, footGeometry, legGeometry);
-
-    return holder;
+    faceMesh = new Mesh(faceGeometry, material);
+    faceMesh.name = "target-face";
+    // Local z = 0 is the scoring plane; the boss sits just behind it.
+    faceMesh.position.set(0, 1.65, 0);
+    group.add(faceMesh);
   };
 
   return {
     group,
-    setTargets(targets) {
-      clear();
-      for (const target of targets) {
-        const holder = makeTarget(target);
-        rendered.set(target.id, holder);
-        group.add(holder);
+    setTarget(target, groundY) {
+      group.position.set(target.position.x, groundY, target.position.z);
+      if (
+        faceMesh === undefined ||
+        Math.abs(faceRadius - target.radius) > 1e-4
+      ) {
+        buildFace(target);
       }
+      if (faceMesh !== undefined) {
+        faceMesh.position.y = target.position.y - groundY;
+      }
+      // Keep the boss and frame centred on the face height as well.
+      const faceLocalY = target.position.y - groundY;
+      boss.position.y = faceLocalY;
+      bossTrim.position.y = faceLocalY;
+      crossbar.position.y = faceLocalY + target.radius + 0.2;
     },
     dispose() {
-      clear();
-      for (const d of disposables) d.dispose();
       scene.remove(group);
+      for (const geometry of geometries) geometry.dispose();
+      faceGeometry?.dispose();
+      faceTexture?.dispose();
     },
   };
 };

@@ -22,7 +22,19 @@ export interface ToastMessage {
 
 export type LastEvent =
   "none" | "rest" | "target" | "tree" | "water" | "ob" | "arrowOnArrow";
-export type GameMode = "aim" | "flying" | "settle" | "finished";
+export type GameMode = "aim" | "flying" | "settle" | "moving" | "finished";
+
+/** One row of the live scorecard. */
+export interface HudPlayer {
+  readonly id: string;
+  readonly name: string;
+  readonly colour: string;
+  readonly score: number;
+  readonly hits: number;
+  readonly arrows: number;
+  readonly best: number;
+  readonly lastPoints: number;
+}
 
 export interface HudState {
   readonly loading: boolean;
@@ -32,6 +44,12 @@ export interface HudState {
   readonly loadingProgress: number;
 
   readonly playerName: string;
+  readonly playerColour: string;
+  readonly currentPlayerId: string;
+  readonly roundNumber: number;
+  readonly roundCount: number;
+  readonly targetDistance: number;
+  readonly players: readonly HudPlayer[];
   readonly matchNumber: number;
 
   readonly score: number;
@@ -43,6 +61,7 @@ export interface HudState {
   readonly best: number;
   readonly lastPoints: number;
   readonly lastEvent: LastEvent;
+  readonly lastPlayerName: string;
   readonly lastImpactDistance?: number; // mm from target centre
 
   readonly aimYawDegrees: number;
@@ -77,18 +96,25 @@ const initialHud = (): HudState => ({
   loadingDetail: "Preparing the level worker",
   loadingProgress: 0,
 
-  playerName: "Player",
+  playerName: "Player 1",
+  playerColour: "#7dd3fc",
+  currentPlayerId: "p1",
+  roundNumber: 1,
+  roundCount: 7,
+  targetDistance: 26,
+  players: [],
   matchNumber: 1,
 
   score: 0,
-  arrowsPerRound: 12,
+  arrowsPerRound: 7,
   arrowsShot: 0,
-  arrowsLeft: 12,
+  arrowsLeft: 7,
   hits: 0,
   accuracy: 0,
   best: 0,
   lastPoints: 0,
   lastEvent: "none",
+  lastPlayerName: "",
   lastImpactDistance: undefined,
 
   aimYawDegrees: 0,

@@ -24,8 +24,10 @@ export const flattenPad = (
   radius: number,
   blend = 10,
   surface: SurfaceId = Surface.Tee,
+  /** Flatten to this height instead of the height already at the centre. */
+  explicitHeight?: number,
 ): BakedCourse => {
-  const targetHeight = heightAt(course, cx, cz);
+  const targetHeight = explicitHeight ?? heightAt(course, cx, cz);
   const heights = new Float32Array(course.heights);
   const surfaces = new Uint8Array(course.surfaces);
   const reach = radius + blend;
